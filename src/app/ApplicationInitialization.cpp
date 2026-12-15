@@ -2,6 +2,14 @@
 #include <SDL3/SDL_gpu.h>
 #include <cstdlib>
 #include <iterator>
+#if defined(SHOTLET_PLATFORM_LINUX)
+#include <chrono>
+#include <csignal>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
+#endif
 #include "Application.h"
 #include "capture/ScreenCapture.h"
 #include "platform/ApplicationPlatform.h"
@@ -12,6 +20,56 @@
 #include "utils/Logger.h"
 
 namespace shotlet {
+#if defined(SHOTLET_PLATFORM_LINUX)
+    namespace {
+        // Some drivers (seen: Phytium D3000 on Kylin V10) crash or hang inside
+        // Vulkan device creation instead of failing, so the CPU fallback is
+        // never reached. Try it in a child before this process starts SDL, so
+        // the child opens its own X11 connection. Returns false only when the
+        // child was killed by a signal or did not finish; a normal exit leaves
+        // the decision to the real device creation.
+        bool VulkanProbeSurvives(bool embedded) {
+            const pid_t child = fork();
+            if (child < 0) {
+                return true;
+            }
+            if (child == 0) {
+                // Keep driver output off a host protocol on stdout.
+                const int null = open("/dev/null", O_WRONLY);
+                if (null >= 0) {
+                    dup2(null, STDOUT_FILENO);
+                }
+                // SHOTLET_TEST_VULKAN_PROBE_CRASH simulates such a driver.
+                if (SDL_getenv("SHOTLET_TEST_VULKAN_PROBE_CRASH")) {
+                    raise(SIGSEGV);
+                }
+                ApplyApplicationPlatformSDLHints();
+                if (!SDL_Init(SDL_INIT_VIDEO)) {
+                    _exit(1);
+                }
+                _exit(CreateApplicationGpuDevice(embedded) ? 0 : 1);
+            }
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            int status = 0;
+            while (true) {
+                const pid_t done = waitpid(child, &status, WNOHANG);
+                if (done == child) {
+                    return !WIFSIGNALED(status);
+                }
+                if (done < 0) {
+                    return true;
+                }
+                if (std::chrono::steady_clock::now() >= deadline) {
+                    kill(child, SIGKILL);
+                    waitpid(child, &status, 0);
+                    return false;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+        }
+    }
+#endif
+
     bool Application::Initialize(int argc, char **argv) {
         PlatformAutoreleasePool pool;
         // 宿主使用传入的主题、语言和日志路径，不读写独立应用的设置文件。
@@ -203,6 +261,13 @@ namespace shotlet {
     }
 
     bool Application::InitializeSDL() {
+#if defined(SHOTLET_PLATFORM_LINUX)
+        // Probe only before this process owns SDL and its X11 connection.
+        const char *requested = SDL_getenv("SHOTLET_RENDERER");
+        if ((!requested || std::string(requested) == "auto") && (SDL_WasInit(SDL_INIT_VIDEO) & SDL_INIT_VIDEO) == 0) {
+            m_vulkanProbeCrashed = !VulkanProbeSurvives(m_embeddedMode);
+        }
+#endif
         ApplyApplicationPlatformSDLHints();
 
         SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
@@ -235,6 +300,11 @@ namespace shotlet {
         if (rendererMode != "auto" && rendererMode != "vulkan") {
             Logger::Error("Invalid SHOTLET_RENDERER '{}'; expected auto, software or vulkan", rendererMode);
             return false;
+        }
+        if (rendererMode == "auto" && m_vulkanProbeCrashed) {
+            Logger::Warning("Vulkan device creation crashed in a probe process; using CPU software rendering");
+            Logger::Info("event=renderer.selected backend=software reason=vulkan_probe_crashed");
+            return true;
         }
 #endif
 

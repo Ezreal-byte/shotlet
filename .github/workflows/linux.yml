@@ -93,6 +93,15 @@ jobs:
           xvfb-run -a -s '-screen 0 1280x800x24 -noreset' \
             python3 tests/test_linux_gui.py --app build/portable/shotlet \
             --expect-software --artifacts build/portable/software-gui-artifacts
+      - name: Test software fallback when the Vulkan driver crashes
+        env:
+          SHOTLET_RENDERER: auto
+          SHOTLET_TEST_VULKAN_PROBE_CRASH: '1'
+        run: |
+          xvfb-run -a -s '-screen 0 1280x800x24 -noreset' \
+            python3 tests/test_linux_gui.py --app build/portable/shotlet \
+            --expect-software --expect-reason vulkan_probe_crashed \
+            --artifacts build/portable/crash-gui-artifacts
       - name: Package
         env:
           TARGET_ARCH: ${{ matrix.arch }}
@@ -110,6 +119,7 @@ jobs:
             dist/linux/*.tar.gz
             dist/linux/*.sha256
             build/native/tests/linux-gui-artifacts/
+            build/portable/*gui-artifacts/
             build/native/tests/linux-gui-*-artifacts/
             build/portable/gui-artifacts/
             build/portable/software-gui-artifacts/

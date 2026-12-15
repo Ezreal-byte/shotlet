@@ -97,6 +97,7 @@ def main():
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--artifacts", type=Path, required=True)
     parser.add_argument("--expect-software", action="store_true")
+    parser.add_argument("--expect-reason", help="renderer.selected reason the log must report")
     args = parser.parse_args()
     args.artifacts.mkdir(parents=True, exist_ok=True)
     os.environ["LC_ALL"] = "C.UTF-8"
@@ -180,10 +181,14 @@ def main():
             assert text_pixels > 40, "Text annotation was not exported"
             cjk_pixels = sum(red(image.getpixel((x, y))) for y in range(120, 170) for x in range(478, 508))
             assert cjk_pixels > 30, "Chinese glyphs before UOS were not exported"
+            rendered = (args.artifacts / "app.log").read_text(encoding="utf-8")
+            # The crash probe must not push a working Vulkan driver to software.
+            assert ("vulkan_probe_crashed" in rendered) == (args.expect_reason == "vulkan_probe_crashed")
             if args.expect_software:
-                rendered = (args.artifacts / "app.log").read_text(encoding="utf-8")
                 assert "event=overlay.renderer backend=software" in rendered
                 assert "event=capture.output_rendered path=software" in rendered
+                if args.expect_reason:
+                    assert f"event=renderer.selected backend=software reason={args.expect_reason}" in rendered
             (args.artifacts / "annotated.png").write_bytes(output.read_bytes())
 
             # Cancel the real native chooser, then cancel directly with Escape.

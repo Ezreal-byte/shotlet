@@ -258,6 +258,7 @@ namespace shotlet {
         std::chrono::steady_clock::time_point m_nextThemeCheck{};
         int m_gpuBufferCount = DoubleGpuBufferCount;
         SDL_GPUDevice* m_gpuDevice = nullptr;
+        bool m_vulkanProbeCrashed = false;
         bool m_exitAfterClipboard = false;
 #if defined(SHOTLET_PLATFORM_MACOS)
         ClipboardCopyQueue m_clipboardCopies;
