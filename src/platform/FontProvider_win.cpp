@@ -49,6 +49,17 @@ static FontDataCache& GetFontDataCache() {
             if (!file.read(reinterpret_cast<char*>(buffer.data()), size)) {
                 continue;
             }
+            if (buffer.size() < 4) {
+                continue;
+            }
+            const bool validHeader =
+                (buffer[0] == 't' && buffer[1] == 't' && buffer[2] == 'c' && buffer[3] == 'f') ||
+                (buffer[0] == 0x00 && buffer[1] == 0x01 && buffer[2] == 0x00 && buffer[3] == 0x00) ||
+                (buffer[0] == 'O' && buffer[1] == 'T' && buffer[2] == 'T' && buffer[3] == 'O') ||
+                (buffer[0] == 't' && buffer[1] == 'r' && buffer[2] == 'u' && buffer[3] == 'e');
+            if (!validHeader) {
+                continue;
+            }
 
             cache.dataSizes.push_back(static_cast<int>(size));
             cache.dataBuffers.push_back(std::move(buffer));
