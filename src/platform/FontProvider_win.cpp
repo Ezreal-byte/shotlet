@@ -52,6 +52,7 @@ static FontDataCache& GetFontDataCache() {
 
             cache.dataSizes.push_back(static_cast<int>(size));
             cache.dataBuffers.push_back(std::move(buffer));
+            break;
         }
         cache.loaded = true;
     }
