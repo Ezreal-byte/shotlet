@@ -6,6 +6,8 @@
 #if defined(SHOTLET_PLATFORM_WINDOWS)
 
 #include "platform/PlatformWin32.h"
+#include <cstddef>
+#include <cstdint>
 #include <shellscalingapi.h>
 
 #pragma comment(lib, "shcore.lib")
@@ -193,9 +195,14 @@ CaptureImage CaptureWindows::CaptureDisplayHMONITOR(void* hMonitorVoid,
 
     HBITMAP hOldBitmap = (HBITMAP)SelectObject(hMemoryDC, hBitmap);
 
-    SetStretchBltMode(hMemoryDC, STRETCH_HALFTONE);
-    StretchBlt(hMemoryDC, 0, 0, pixelWidth, pixelHeight,
-               hScreenDC, x, y, width, height, SRCCOPY);
+    if (pixelWidth == width && pixelHeight == height) {
+        BitBlt(hMemoryDC, 0, 0, pixelWidth, pixelHeight,
+               hScreenDC, x, y, SRCCOPY);
+    } else {
+        SetStretchBltMode(hMemoryDC, STRETCH_HALFTONE);
+        StretchBlt(hMemoryDC, 0, 0, pixelWidth, pixelHeight,
+                   hScreenDC, x, y, width, height, SRCCOPY);
+    }
 
     if (includeCursor) {
         CURSORINFO cursorInfo;
@@ -222,11 +229,14 @@ CaptureImage CaptureWindows::CaptureDisplayHMONITOR(void* hMonitorVoid,
     // BGRA data (Blue, Green, Red, Alpha/padding). SDL_GPU textures expect RGBA
     // order, so we must swap R↔B and set alpha=255 (GDI leaves alpha at 0).
     int rowPitch = pixelWidth * 4;
-    for (int i = 0; i < pixelWidth * pixelHeight; i++) {
-        uint8_t temp = data[i * 4 + 0];      // B
-        data[i * 4 + 0] = data[i * 4 + 2];  // B → R
-        data[i * 4 + 2] = temp;              // R → B
-        data[i * 4 + 3] = 255;               // Set alpha to 255
+    const size_t pixelCount = static_cast<size_t>(pixelWidth) * static_cast<size_t>(pixelHeight);
+    auto* pixels = reinterpret_cast<uint32_t*>(data);
+    for (size_t i = 0; i < pixelCount; ++i) {
+        const uint32_t px = pixels[i];
+        pixels[i] = ((px & 0x00FF0000u) >> 16) |
+                    (px & 0x0000FF00u) |
+                    ((px & 0x000000FFu) << 16) |
+                    0xFF000000u;
     }
 
     result.data = data;
